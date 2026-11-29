@@ -1,0 +1,13 @@
+ticket_id,topic,account_type
+101,Sign-in,customer
+102,Import,customer
+103,Import,customer
+104,Notifications,customer
+102,Import,customer
+105,Sign-in,customer
+106,Import,test
+107,Import,customer
+108,Notifications,customer
+109,Sign-in,test
+110,Import,customer
+101,Sign-in,customer
