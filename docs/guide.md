@@ -9,7 +9,7 @@
 3. 群聊默认自动分派。问候、讨论、查询进度通常直接回复。收到有明确交付物的请求时，接收成员可建卡并指派。你也可以用群聊或看板标题右侧的「新建任务」手动指派，快捷键为 ⌥⌘N。在输入框键入 `@` 或打开提及菜单，可连续点名多位同事。选择「只通知 @ 的成员」后，被点名的同事各收到一次，没有点名时只在群里留言。
 4. 成员可在群内互相点名、提问、答复或交接文件。发言抬头显示当时的名字、角色和模型。提及人类会产生群内系统消息，并列入「待我处理」。侧栏底部「我的资料」可设置你自己的名字、头像和桌面通知权限。打开提醒会跳到对应群的发言。
 5. 群聊右侧的「项目概览」显示各成员的执行、排队、等待交接、待验收或空闲状态，以及正在处理的任务。工具栏最右侧的检查器按钮可收起概览。在窄窗口中点击它会弹出概览。
-6. 正在工作时，聊天框上方显示「停止某某的任务」或「停止某某的回复」。也可从成员状态旁的停止图标或看板卡片进入。确认框会显示具体对象。中断后，已发送的消息和文件保留，其他任务继续。
+6. 正在工作时，聊天框上方显示「停止某某的任务」或「停止某某的回复」。也可从成员状态旁的停止图标或看板卡片进入。确认框会说明本次停止的范围。已发送的消息和交付的文件可在群里查看。
 7. 「看板」按待处理、进行中、待验收、已完成显示任务，停止过任务的群会增加「已停止」一列。点开卡片后，「展开全文」可阅读完整交付要求。点交付文件会打开独立的阅读窗口，可拖动边缘调整大小或全屏，关闭后继续验收原任务。从聊天或「文件」页可分享 Markdown、Word、Excel、CSV、PDF、图片等本机文件，每个最多 25 MiB。群内按原格式保存和导出，预览使用 Markdown 阅读器或系统快速查看。智能体通过文本交付动作生成的文件上限为 240,000 字节。
 8. 点标题下的文件夹可以更换工作目录。两个群选用相同目录时，共享其中的普通项目文件。群聊历史、任务卡和版本化附件按群保存。「解散群聊」停止和取消本群回合，历史及文件转入只读归档。侧栏底部的齿轮可切换中文、英文和外观，外观默认跟随系统。
 
@@ -23,7 +23,9 @@
 
 同一群的不同成员可以同时工作。新建任务时默认「自动分派 · 优先空闲成员」，也可以指定负责人。牵头成员可以一次分派多张独立子卡。每项成果交付后会立刻出现在群里，所有子卡交齐或停止后，工作台再通知负责人汇总。
 
-在「智能体」页面右上角的「并行上限」为每个提供商选择 1–6，默认 1。同一提供商的所有工作群、模型和提示词助手共用名额，全应用上限为 6。提高上限后，新取得的独立任务分别使用自己的 CLI 会话，同一任务的后续消息仍按顺序处理。调低上限会让新增工作等待，进行中的工作继续。聊天框上方的运行数可展开，能单独停止某项任务或回复。
+在「智能体」页面右上角的「并行上限」为每个提供商选择 1–6，默认 1。同一提供商的所有工作群、模型和提示词助手共用名额，全应用上限为 6。提高上限后，新取得的独立任务分别使用自己的 CLI 会话，同一任务的后续消息仍按顺序处理。调低上限会让新增工作等待，进行中的工作继续。聊天框上方的运行数可展开，可选择要停止的任务或回复。
+
+例如，A 和 B 共用一个并行名额。你在一条消息里先后点名 A 和 B，A 开始回复，B 排队。此时点「停止 A 的回复」并确认，B 对这条消息的排队回复也会取消。再次点名后，A 和 B 各处理一次新消息。若你点的是仍在排队的 B，只停止 B 的这次回复。如果从看板停止由多人点名创建的任务，也会取消原消息下尚在排队的回复。其他已开始的回复，以及为其他消息排队的工作，都会照常进行。
 
 点「群选项 → 群记忆与存储」可查看实际位置。群消息、成员职责、任务和 CLI 会话编号保存在 `workroom.sqlite3`，群间用编号隔离。附件位于数据目录下的 `rooms/Shared Files/<群名>/`，其下按内容摘要保存版本。同名群使用带群编号的目录。旧版附件会在启动时迁入，已选择的外部项目仍在原处。文件页每行可删除指定版本，确认后会一并清除聊天和任务卡中的对应附件引用。执行时会带入本群近期消息、当前任务及其交接版本，并续接相应 CLI 会话。「已解散」中的群可右键永久删除，确认后清除该群的本地记录、附件及应用管理的默认工作区。外部项目目录和 CLI 自身的历史由各自的工具管理。
 
@@ -48,6 +50,8 @@ Press Return to send and Shift–Return for a new line. Type `@` to pick a teamm
 In a task, choose **Show full instructions** to read the complete brief. Attachments open in a separate, resizable window with native full-screen support. Markdown reports open with formatted headings, lists and tables. Choose **Source** to read the original Markdown. Closing the preview returns you to the task.
 
 Independent tasks can run together in the same group. **New Task** prefers an available member or lets you pick an owner. Under **Agents → Concurrency limits**, choose 1–6 slots per provider. Each starts at 1. All groups, models and the prompt assistant share those slots, with up to 6 active across the app. Parallel tasks use distinct CLI conversations. Use **Group Options → Group Memory and Storage** to locate the database, versioned files, and project folder. Each group keeps its attachments under `rooms/Shared Files/<group name>/`. From **Files**, you can delete a single version and its attachment links. Right-click a closed group and choose **Permanently Delete Group** to remove its Deskfolk records and managed files.
+
+If A and B share a provider with one slot, mentioning both starts A and queues B. Stop A’s running reply to cancel B’s queued reply to that same message as well. Mention them again and each gets one turn on the new message. Selecting B’s queued reply for cancellation stops only that reply. Stopping a board task created from a multi-member mention also cancels any replies still queued for the original message. Other replies already in progress and work queued for other messages continue.
 
 ## 实测与复现
 

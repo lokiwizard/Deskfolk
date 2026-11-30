@@ -120,6 +120,115 @@ class ParallelWorkTests(unittest.TestCase):
     def test_busy_recipient_can_run_delegated_task_on_spare_slot(self) -> None:
         self.exercise_busy_recipient("assign", 2)
 
+    def test_stopped_mention_then_identical_resend_runs_only_the_new_deliveries(self) -> None:
+        self.set_limit(1)
+        room = self.room()
+        a, b = self.people[:2]
+        message = {"body": "@A @B Please check the plan"}
+        self.store.mutate(room, "message", message)
+        original, _ = self.store.snapshot(room)["jobs"]
+        entered, allow_exit = threading.Event(), threading.Event()
+        calls = []
+
+        async def turn(provider, model, session, prompt, cwd, progress, cancel):
+            context = json.loads(prompt.rsplit("\n工作上下文\n", 1)[1])
+            actor, mid = context["you"], context["incoming"]["id"]
+            calls.append((actor, mid))
+            if (actor, mid) == (a, original["message"]):
+                entered.set()
+                if not allow_exit.wait(5):
+                    raise TimeoutError("test did not release interrupted turn")
+                reply = "late reply to the stopped request"
+            else:
+                reply = "completed turn"
+                if actor == b and mid != original["message"]:
+                    self.store.stop.set()
+            return Result(json.dumps({"message": reply, "actions": []}), session or actor, model)
+
+        with patch("workroom.native_turn", side_effect=turn), ThreadPoolExecutor(max_workers=1) as pool:
+            worker = pool.submit(self.store.work)
+            try:
+                self.assertTrue(entered.wait(5))
+                self.store.mutate(room, "stop", {"job": original["id"]})
+                self.store.mutate(room, "message", message)
+                self.store.mutate(room, "stop", {"job": original["id"]})
+                second = self.store.snapshot(room)["jobs"][-1]["message"]
+                self.assertNotEqual(second, original["message"])
+                self.assertIsNone(self.store.claim(), "a stopping process still owns its slot")
+                allow_exit.set()
+                worker.result(timeout=5)
+            finally:
+                allow_exit.set()
+                self.store.stop.set()
+                self.store.wake_workers()
+        self.assertEqual(calls, [(a, original["message"]), (a, second), (b, second)])
+        final = self.store.snapshot(room)
+        self.assertEqual([(j["status"], j["attempt"]) for j in final["jobs"]],
+                         [("cancelled", 1), ("cancelled", 0), ("done", 1), ("done", 1)])
+        self.assertGreaterEqual(final["jobs"][2]["started"], final["jobs"][0]["ended"])
+        self.assertEqual([(m["sender"], m["reply"]) for m in final["messages"] if m["kind"] == "talk"],
+                         [(a, second), (b, second)])
+        self.assertEqual([m["reply"] for m in final["messages"] if m["kind"] == "notice" and m["reply"]],
+                         [original["message"]])
+        self.assertFalse(final["tasks"])
+        reopened = Store(self.root)
+        self.addCleanup(reopened.close)
+        self.assertIsNone(reopened.claim())
+
+    def test_stopping_a_mention_only_clears_queued_siblings_of_that_message(self) -> None:
+        self.set_limit(2)
+        room, peer = self.room(), self.room("Other group")
+        message = {"body": "@A @B @C Please check"}
+        self.store.mutate(room, "message", message)
+        first, second = self.store.claim(), self.store.claim()
+        self.store.mutate(room, "message", message)
+        self.task(room, self.people[2], "Independent review")
+        self.store.mutate(peer, "message", message)
+        self.store.mutate(room, "stop", {"job": first["id"]})
+        self.assertTrue(self.store.aborts[first["id"]].is_set())
+        self.assertFalse(self.store.aborts[second["id"]].is_set())
+        self.apply(second, "still-running")
+        statuses = [j["status"] for j in self.store.snapshot(room)["jobs"]]
+        self.assertEqual(statuses, ["stopping", "done", "cancelled"] + ["queued"] * 4)
+        self.assertEqual([j["status"] for j in self.store.snapshot(peer)["jobs"]], ["queued"] * 3)
+
+    def test_individual_stop_keeps_its_scope_when_the_selected_reply_starts(self) -> None:
+        self.set_limit(1)
+        room = self.room()
+        self.store.mutate(room, "message", {"body":"@A @B @C Please reply"})
+        running = self.store.claim()
+        queued = self.store.snapshot(room)["jobs"][1]
+        self.assertEqual(queued["status"], "queued")
+        self.apply(running, "first")
+        claimed = self.store.claim()
+        self.assertEqual(queued["id"], claimed["id"])
+        self.store.mutate(room, "stop", {"job":queued["id"], "cancel_pending_replies":False})
+        self.assertEqual([j["status"] for j in self.store.snapshot(room)["jobs"]], ["done", "stopping", "queued"])
+
+    def test_stopping_a_derived_task_cancels_its_unstarted_original_recipient(self) -> None:
+        room = self.room()
+        a = self.people[0]
+        b = self.store.profile({"provider":"claude", "model":"held"})
+        self.store.mutate(room, "invite", {"profile":b, "name":"Lee", "avatar":"anime:02",
+                                           "role_title":"Editor", "role_prompt":"Review the plan"})
+        self.store.set_provider_limits({"claude":1, "codex":1})
+        self.task(room, b, "Other work")
+        occupied = self.store.claim()
+        self.store.mutate(room, "message", {"body":"@A @Lee Deliver the plan"})
+        proposal = self.store.claim()
+        self.assertEqual(proposal["agent"], a)
+        self.apply(proposal, "proposer", [{"type":"create_task", "to":a, "title":"Plan", "body":"Write the plan"}])
+        active = self.store.claim()
+        self.assertEqual(active["agent"], a)
+        self.assertEqual(self.store.snapshot(room)["tasks"][-1]["source_message"], proposal["message"])
+        self.store.mutate(room, "stop", {"task":active["task"]})
+        self.assertFalse(self.store.aborts[occupied["id"]].is_set())
+        self.apply(occupied, "independent", [{"type":"finish", "body":"Other work is ready"}])
+        final = self.store.snapshot(room)
+        self.assertEqual([j["status"] for j in final["jobs"]], ["done", "done", "cancelled", "stopping"])
+        self.assertEqual([t["status"] for t in final["tasks"]], ["review", "cancelled"])
+        self.assertIsNone(self.store.claim())
+
     def test_global_provider_slots_across_rooms_and_models(self) -> None:
         room, peer = self.room(), self.room("Peer")
         claude = self.store.profile({"provider": "claude", "model": "mock"})

@@ -425,6 +425,38 @@ class WorkroomTests(unittest.TestCase):
         self.assertEqual(len([m for m in snap["messages"] if m["kind"]=="notice"]),1)
         self.assertEqual(self.take()["id"],second["id"])
 
+    def test_stopping_one_reply_to_an_agent_preserves_the_other_delivery(self) -> None:
+        room = self.room("Team")
+        third = self.store.profile({"provider":"codex", "model":"coordinator"})
+        self.store.mutate(room, "invite", self.identity(third, "Morgan"))
+        with self.store.connect(True) as c:
+            self.store.msg(c, room, None, third, self.profile, "mention", "Please check this",
+                           mentions=[self.profile, self.reviewer])
+        running = self.take()
+        self.store.mutate(room, "stop", {"job":running["id"], "cancel_pending_replies":True})
+        self.assertEqual([j["status"] for j in self.store.snapshot(room)["jobs"]], ["stopping", "queued"])
+
+    def test_interruption_is_signalled_only_when_the_whole_stop_commits(self) -> None:
+        room = self.room("Conversation")
+        self.store.mutate(room, "message", {"body":"@Writer @Checker Hello"})
+        running = self.take()
+        event = self.store.aborts[running["id"]]
+        original_msg = self.store.msg
+
+        def fail_queue_notice(*args, **kwargs):
+            if kwargs.get("reply") == running["message"]:
+                raise OSError("Could not persist the stop notice")
+            return original_msg(*args, **kwargs)
+
+        with patch.object(self.store, "msg", side_effect=fail_queue_notice), self.assertRaises(OSError):
+            self.store.mutate(room, "stop", {"job":running["id"]})
+        state = self.store.snapshot(room)
+        self.assertFalse(event.is_set())
+        self.assertEqual([j["status"] for j in state["jobs"]], ["running", "queued"])
+        self.assertFalse(any(m["kind"] == "notice" for m in state["messages"]))
+        self.store.mutate(room, "stop", {"job":running["id"]})
+        self.assertTrue(event.is_set())
+
     def test_cancelled_subtask_does_not_block_or_reactivate_parent(self) -> None:
         room=self.room("Project","Start")
         parent=self.take()

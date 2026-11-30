@@ -2,7 +2,7 @@ import SwiftUI
 
 enum StopTarget {
     case task(WorkTask)
-    case reply(room: Int, job: Int, member: String)
+    case reply(room: Int, job: Int, member: String, cancelPendingReplies: Bool)
 
     var action: String {
         switch self {
@@ -14,21 +14,33 @@ enum StopTarget {
     var question: String {
         switch self {
         case .task(let task): return LF("停止任务「%@」？", task.title)
-        case .reply(_, _, let member): return LF("中断%@的本次回复？", member)
+        case .reply(_, _, let member, _): return LF("中断%@的本次回复？", member)
+        }
+    }
+
+    var confirmationMessage: String {
+        switch self {
+        case .task:
+            return L("如果任务来自你的多人 @ 消息，也会取消对该消息的排队回复。其他任务继续，已交付的文件可在群内查看。")
+        case .reply(_, _, _, true):
+            return L("如果你在这条消息里 @ 了多位成员，对同一条消息的其他排队回复也会取消。其他已开始的回复会继续。")
+        case .reply(_, _, _, false):
+            return L("只停止这位成员的本次回复。其他成员的回复按原计划进行。")
         }
     }
 
     var description: String {
         switch self {
         case .task(let task): return LF("停止任务「%@」", task.title)
-        case .reply(_, _, let member): return LF("停止%@的回复", member)
+        case .reply(_, _, let member, _): return LF("停止%@的回复", member)
         }
     }
 
     @MainActor func stop(in store: Workspace) async throws {
         switch self {
         case .task(let task): try await store.mutate("stop", ["task": task.id], in: task.room)
-        case .reply(let room, let job, _): try await store.mutate("stop", ["job": job], in: room)
+        case .reply(let room, let job, _, let cancelPendingReplies):
+            try await store.mutate("stop", ["job": job, "cancel_pending_replies": cancelPendingReplies], in: room)
         }
     }
 }
@@ -41,7 +53,7 @@ extension Workspace {
     func stopTarget(for job: Job) -> StopTarget? {
         guard let room = currentRoom, !room.isClosed, ["running", "queued"].contains(job.status) else { return nil }
         if let task = tasks.first(where: { $0.id == job.task && $0.owner == job.agent && $0.canStop }) { return .task(task) }
-        return .reply(room: room.id, job: job.id, member: name(job.agent))
+        return .reply(room: room.id, job: job.id, member: name(job.agent), cancelPendingReplies: job.status == "running")
     }
 
     func stopTarget(for member: Member) -> StopTarget? {
@@ -114,8 +126,8 @@ struct StopWorkButton: View {
         .confirmationDialog(pending?.question ?? target.question, isPresented: $confirming, titleVisibility: .visible, presenting: pending) { selected in
             Button(selected.action, role: .destructive) { store.perform { try await selected.stop(in: store) } }
             Button(L("取消"), role: .cancel) { }
-        } message: { _ in
-            Text(L("已发送的消息和交付文件会保留。其他任务会继续。"))
+        } message: { selected in
+            Text(selected.confirmationMessage)
         }
     }
 }

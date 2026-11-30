@@ -801,14 +801,17 @@ class Store:
         if jobs and jobs[-1]["status"]=="failed":return {"state":"failed","detail":jobs[-1]["detail"]}
         return {"state":"idle"}
 
-    def stop_work(self,c:sqlite3.Connection,group:Json,data:Json)->None:
+    def stop_work(self,c:sqlite3.Connection,group:Json,data:Json)->list[threading.Event]:
         room=group["id"]
+        interrupts=[]
+        source_message=None
         if ("task" in data)==("job" in data):raise ValueError("请选择一项任务或一个回合")
         if "task" in data:
             task=self.task(c,room,int(data["task"]))
-            if task["status"]=="cancelled":return
+            if task["status"]=="cancelled":return []
             if task["status"] not in ("todo","running","waiting","failed"):
                 raise ValueError("这项任务已经交付")
+            source_message=task["source_message"]
             jobs=self.rows(c,"SELECT id,status,agent,stream FROM jobs WHERE room=? AND task=? AND status IN ('queued','running')",room,task["id"])
             c.execute("UPDATE tasks SET status='cancelled' WHERE room=? AND id=?",(room,task["id"]))
             self.msg(c,room,task["id"],"system","","notice",
@@ -822,8 +825,12 @@ class Store:
                     c.execute("UPDATE rooms SET budget=32 WHERE id=?",(room,))
         else:
             job=self.one(c,"SELECT * FROM jobs WHERE room=? AND id=?",room,int(data["job"]))
-            if job["status"] in ("stopping","cancelled"):return
+            if job["status"] in ("stopping","cancelled"):return []
             if job["status"] not in ("queued","running"):raise ValueError("这个回合已经结束")
+            # Preserve the scope the user confirmed even if this reply was claimed while the dialog was open.
+            cancel_pending=data.get("cancel_pending_replies",job["status"]=="running")
+            if not isinstance(cancel_pending,bool):raise ValueError("取消范围无效")
+            if cancel_pending:source_message=job["message"]
             jobs=[job]
             name=self.member(c,room,job["agent"])["name"]
             self.msg(c,room,job["task"],"system","","notice",
@@ -838,7 +845,18 @@ class Store:
                 if job["stream"]:
                     c.execute("UPDATE task_sessions SET session='' WHERE room=? AND agent=? AND task=?",(room,job["agent"],job["stream"]))
                 else:c.execute("UPDATE members SET session='' WHERE room=? AND agent=?",(room,job["agent"]))
-                if event:=self.aborts.get(job["id"]):event.set()
+                if event:=self.aborts.get(job["id"]):interrupts.append(event)
+        if source_message is not None:
+            # One human mention fans out to several jobs sharing its immutable message ID.
+            cancelled=c.execute("""UPDATE jobs SET status='cancelled',detail='已手动停止',ended=?
+                WHERE room=? AND status='queued' AND message=(
+                    SELECT id FROM messages WHERE room=? AND id=? AND sender='user' AND kind='mention')""",
+                (time.time(),room,room,source_message)).rowcount
+            if cancelled:
+                body=("Cancelled the remaining queued replies to the same message." if group["language"]=="en"
+                      else "已取消同一条消息中尚未开始的回复。")
+                self.msg(c,room,None,"system","","notice",body,reply=source_message,wake=False)
+        return interrupts
 
     def hand_over(self,c:sqlite3.Connection,group:Json,task:Json,dest:str,sender:str,wait_for_children:bool=False)->None:
         room,tid=group["id"],task["id"]
@@ -949,7 +967,7 @@ class Store:
                 for j in active:
                     if event:=self.aborts.get(j["id"]):event.set()
             elif op=="stop":
-                self.stop_work(c,group,d)
+                interrupts=self.stop_work(c,group,d)
             elif op=="invite":
                 self.invite(c,room,d)
             elif op=="remove-member":

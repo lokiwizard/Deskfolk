@@ -362,7 +362,11 @@
 "停止回复" = "Stop reply";
 "停止任务「%@」？" = "Stop “%@”?";
 "中断%@的本次回复？" = "Stop the reply from %@?";
-"已发送的消息和交付文件会保留。其他任务会继续。" = "Messages and delivered files will be kept. Other tasks can continue.";
+"如果任务来自你的多人 @ 消息，也会取消对该消息的排队回复。其他任务继续，已交付的文件可在群内查看。" = "If this task came from a message in which you mentioned several members, queued replies to that message will also be canceled. Other tasks continue. Delivered files stay in the group.";
+"如果你在这条消息里 @ 了多位成员，对同一条消息的其他排队回复也会取消。其他已开始的回复会继续。" = "If you mentioned several members in this message, their queued replies to it will also be canceled. Other replies already in progress will continue.";
+"只停止这位成员的本次回复。其他成员的回复按原计划进行。" = "Only this member’s reply will stop. Other members’ replies will proceed as scheduled.";
+"已取消同一条消息中尚未开始的回复。" = "Queued replies to the same message were canceled.";
+"取消范围无效" = "Invalid cancellation scope.";
 "已手动停止" = "Stopped by user";
 "正在停止" = "Stopping";
 "请选择一项任务或一个回合" = "Select one task or turn.";

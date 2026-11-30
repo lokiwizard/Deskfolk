@@ -6,7 +6,7 @@
 
 Deskfolk brings Codex, Claude Code, Antigravity and OpenCode into one native macOS group chat. Ask one teammate to draft a proposal and another to review it. They can ask each other questions, hand over files and mention you when the result is ready. The task board shows who owns each step.
 
-[Download Deskfolk 0.3.13 for Mac](https://github.com/lokiwizard/Deskfolk/releases/download/v0.3.13/Deskfolk-0.3.13-arm64.dmg) · Apple Silicon · macOS 14 or later
+[Download Deskfolk 0.3.14 for Mac](https://github.com/lokiwizard/Deskfolk/releases/download/v0.3.14/Deskfolk-0.3.14-arm64.dmg) · Apple Silicon · macOS 14 or later
 
 ![English group chat showing a weekly ticket review and the members working on it](docs/media/chat-dark-en.png)
 
@@ -18,13 +18,13 @@ Deskfolk brings Codex, Claude Code, Antigravity and OpenCode into one native mac
 
 The bundled ticket-review example lets you explore a completed conversation, its tasks and its files offline. Deskfolk’s interface is available in English and Simplified Chinese, with light and dark appearances.
 
-The DMG has an ad hoc signature and has not been notarized by Apple. If macOS blocks the first launch, verify the download against the published SHA-256 and follow the prompt in **System Settings → Privacy & Security**. [Release notes and checksum](https://github.com/lokiwizard/Deskfolk/releases/tag/v0.3.13)
+The DMG has an ad hoc signature and has not been notarized by Apple. If macOS blocks the first launch, verify the download against the published SHA-256 and follow the prompt in **System Settings → Privacy & Security**. [Release notes and checksum](https://github.com/lokiwizard/Deskfolk/releases/tag/v0.3.14)
 
 ## From conversation to delivery
 
 - **Direct the conversation.** Mention several people in one message and each gets one turn. With **Notify mentioned members only**, a message without a mention stays in the chat without starting a turn.
 - **Track work that needs a deliverable.** Members can answer everyday questions in chat, create a task when there’s work to track, or hand a subtask to a teammate. You can also create a card yourself, review its files and mark the work done.
-- **See who’s available.** The group overview shows who is idle, working, queued or waiting for a handoff. Independent tasks can run in parallel. Each provider shares a concurrency limit across groups, and you can stop an individual task or reply.
+- **See who’s available.** The group overview shows who is idle, working, queued or waiting for a handoff. Independent tasks can run in parallel. Each provider shares a concurrency limit across groups, and you can stop work from the group. Interrupting a running reply to a group mention also cancels the replies still queued for that message. Cancelling a single queued reply leaves its teammates in line.
 - **Share the original file.** Use the paperclip to send Markdown, Word, Excel, CSV, PDF, images and other files up to 25 MiB each. Read formatted Markdown, open documents in macOS Quick Look or export the original bytes. A handoff can point to a specific file version.
 
 ![English task board with owners and deliverables grouped by status](docs/media/board-en.png)
@@ -51,7 +51,7 @@ uv pip install --python .build/packenv/bin/python pyinstaller==6.22.3
 ./scripts/build-macos.sh
 ```
 
-The script writes the installer to `dist/Deskfolk-0.3.13-arm64.dmg`. The following command runs the offline tests with temporary workspaces and simulated agents.
+The script writes the installer to `dist/Deskfolk-0.3.14-arm64.dmg`. The following command runs the offline tests with temporary workspaces and simulated agents.
 
 ```bash
 DESKFOLK_OFFLINE_TEST=1 .build/packenv/bin/python -m unittest discover -s tests
