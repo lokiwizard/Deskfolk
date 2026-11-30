@@ -8,7 +8,7 @@ Native macOS multi-agent workspace for local CLI coding agents.
 
 把 Codex、Claude Code 和 Antigravity 拉进同一个 Mac 工作群。给它们分配角色，旁听它们互相提问，在看板上验收交付物。Deskfolk 也支持 OpenCode。
 
-当前版本 0.3.12，适用于 Apple Silicon 和 macOS 14 或更新版本。
+当前版本 0.3.13，适用于 Apple Silicon 和 macOS 14 或更新版本。
 
 - 下载安装包前往 [GitHub Releases 最新版本](https://github.com/lokiwizard/Deskfolk/releases/latest)
 - 演示视频为 27 秒 1080p 中文 MP4，可查看 [Deskfolk-demo.mp4](https://github.com/lokiwizard/Deskfolk/releases/download/v0.3.11/Deskfolk-demo.mp4)
@@ -55,7 +55,7 @@ Native macOS multi-agent workspace for local CLI coding agents.
 
 ## 安装与准备
 
-1. 从 [GitHub Releases](https://github.com/lokiwizard/Deskfolk/releases/latest) 下载 `Deskfolk-0.3.12-arm64.dmg`。
+1. 从 [GitHub Releases](https://github.com/lokiwizard/Deskfolk/releases/latest) 下载 `Deskfolk-0.3.13-arm64.dmg`。
 2. 打开磁盘映像，将 Deskfolk 拖入 `Applications`。
 
 安装包内已包含本机调度服务，无需额外安装 Python。当前 DMG 使用本地临时签名且未经公证，如果首次打开时遇到 Gatekeeper 拦截，请先确认安装包来源并完成校验，随后前往系统设置中的隐私与安全性页面按系统提示允许运行。
@@ -80,7 +80,7 @@ uv pip install --python .build/packenv/bin/python pyinstaller==6.22.3
 ./scripts/build-macos.sh
 ```
 
-构建完成后，安装包输出至 `dist/Deskfolk-0.3.12-arm64.dmg`。
+构建完成后，安装包输出至 `dist/Deskfolk-0.3.13-arm64.dmg`。
 
 运行离线测试可使用以下命令，测试过程不调用任何外部模型。
 

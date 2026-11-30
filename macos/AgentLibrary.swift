@@ -103,10 +103,10 @@ struct LibraryView:View {
             }
             Button { store.sheet = .profile(p) } label: {
                 VStack(alignment:.leading,spacing:6) {
-                    Text(store.cli(p.provider)).officeFont(size:15,weight:.semibold)
+                    Text(store.cli(p.provider)).officeFont(size:15,weight:.semibold).lineLimit(1)
                     Text(verbatim:p.modelLabel)
-                        .officeFont(size:12,design:p.model.isEmpty ? .default:.monospaced)
-                        .foregroundStyle(.secondary).lineLimit(2).truncationMode(.middle)
+                        .officeFont(size:12,design:.monospaced)
+                        .foregroundStyle(.secondary).lineLimit(2,reservesSpace:true).truncationMode(.middle)
                 }.frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
             }.buttonStyle(.plain).accessibilityLabel(L("编辑")+store.cli(p.provider)+" · "+p.modelLabel)
         }.padding(15).frame(maxWidth:.infinity,alignment:.leading)

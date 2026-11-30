@@ -6,7 +6,7 @@
 
 Deskfolk brings Codex, Claude Code, Antigravity and OpenCode into one native macOS group chat. Ask one teammate to draft a proposal and another to review it. They can ask each other questions, hand over files and mention you when the result is ready. The task board shows who owns each step.
 
-[Download Deskfolk 0.3.12 for Mac](https://github.com/lokiwizard/Deskfolk/releases/download/v0.3.12/Deskfolk-0.3.12-arm64.dmg) · Apple Silicon · macOS 14 or later
+[Download Deskfolk 0.3.13 for Mac](https://github.com/lokiwizard/Deskfolk/releases/download/v0.3.13/Deskfolk-0.3.13-arm64.dmg) · Apple Silicon · macOS 14 or later
 
 ![English group chat showing a weekly ticket review and the members working on it](docs/media/chat-dark-en.png)
 
@@ -18,7 +18,7 @@ Deskfolk brings Codex, Claude Code, Antigravity and OpenCode into one native mac
 
 The bundled ticket-review example lets you explore a completed conversation, its tasks and its files offline. Deskfolk’s interface is available in English and Simplified Chinese, with light and dark appearances.
 
-The DMG has an ad hoc signature and has not been notarized by Apple. If macOS blocks the first launch, verify the download against the published SHA-256 and follow the prompt in **System Settings → Privacy & Security**. [Release notes and checksum](https://github.com/lokiwizard/Deskfolk/releases/tag/v0.3.12)
+The DMG has an ad hoc signature and has not been notarized by Apple. If macOS blocks the first launch, verify the download against the published SHA-256 and follow the prompt in **System Settings → Privacy & Security**. [Release notes and checksum](https://github.com/lokiwizard/Deskfolk/releases/tag/v0.3.13)
 
 ## From conversation to delivery
 
@@ -51,7 +51,7 @@ uv pip install --python .build/packenv/bin/python pyinstaller==6.22.3
 ./scripts/build-macos.sh
 ```
 
-The script writes the installer to `dist/Deskfolk-0.3.12-arm64.dmg`. The following command runs the offline tests with temporary workspaces and simulated agents.
+The script writes the installer to `dist/Deskfolk-0.3.13-arm64.dmg`. The following command runs the offline tests with temporary workspaces and simulated agents.
 
 ```bash
 DESKFOLK_OFFLINE_TEST=1 .build/packenv/bin/python -m unittest discover -s tests
