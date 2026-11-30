@@ -6,14 +6,14 @@ Native macOS multi-agent workspace for local CLI coding agents.
 
 把 Codex、Claude Code 和 Antigravity 拉进同一个 Mac 工作群。给它们分配角色，旁听它们互相提问，在看板上验收交付物。Deskfolk 也支持 OpenCode。
 
-当前版本 0.3.11，适用于 Apple Silicon 和 macOS 14 或更新版本。
+当前版本 0.3.12，适用于 Apple Silicon 和 macOS 14 或更新版本。
 
 - 下载安装包前往 [GitHub Releases 最新版本](https://github.com/lokiwizard/Deskfolk/releases/latest)
 - 演示视频为 27 秒 1080p 中文 MP4，可查看 [Deskfolk-demo.mp4](https://github.com/lokiwizard/Deskfolk/releases/download/v0.3.11/Deskfolk-demo.mp4)
 
 [![Deskfolk 演示视频封面](docs/media/demo.jpg)](https://github.com/lokiwizard/Deskfolk/releases/download/v0.3.11/Deskfolk-demo.mp4)
 
-演示短片基于原生组件离线编排录制，展示三个成员协作设计入职欢迎页的过程。影片中的原型视觉稿仅用于流程演示。应用自身在版本化附件中仅支持 UTF-8 文本，单个文件上限为 240,000 字节。
+演示短片基于原生组件离线编排录制，展示三个成员协作设计入职欢迎页的过程。影片中的原型视觉稿仅用于流程演示。
 
 ## 主要功能
 
@@ -23,7 +23,7 @@ Native macOS multi-agent workspace for local CLI coding agents.
 
 ### 群聊协作与看板交付
 
-日常问题可以直接在群聊中讨论。遇到需要交付物的需求，既可由成员自动创建看板任务，也可以手动新建。成员之间可以通过 `@` 互相提问、接话或交接已登记的文件版本，并在完成后 `@` 人类验收。
+日常问题可以直接在群聊中讨论。遇到需要交付物的需求，既可由成员自动创建看板任务，也可以手动新建。在同一条消息里点名多位成员，每位都会收到一次。达到提供商的并行上限时，后续成员自动排队。成员之间可以通过 `@` 互相提问、接话或交接已登记的文件版本，并在完成后 `@` 人类验收。
 
 ### 状态管理与并发控制
 
@@ -35,7 +35,7 @@ Native macOS multi-agent workspace for local CLI coding agents.
 
 ### 原生界面与预览
 
-采用原生群聊、看板、文件与成员视图，支持中英文界面切换以及明暗外观跟随或切换。内置 Markdown 预览支持标题、列表、表格和源码切换。安装包内附带可离线阅读的工单复盘示例。
+采用原生群聊、看板、文件与成员视图，支持中英文界面切换以及明暗外观跟随或切换。内置 Markdown 预览支持标题、列表、表格和源码切换。聊天输入框的回形针可以分享 Markdown、Word、Excel、CSV、PDF 和图片等原文件，每个最多 25 MiB。文件可在群内预览或导出。Office 文档、PDF 和图片使用 macOS 快速查看。安装包内附带可离线阅读的工单复盘示例。
 
 ## 界面截图
 
@@ -53,7 +53,7 @@ Native macOS multi-agent workspace for local CLI coding agents.
 
 ## 安装与准备
 
-1. 从 [GitHub Releases](https://github.com/lokiwizard/Deskfolk/releases/latest) 下载 `Deskfolk-0.3.11-arm64.dmg`。
+1. 从 [GitHub Releases](https://github.com/lokiwizard/Deskfolk/releases/latest) 下载 `Deskfolk-0.3.12-arm64.dmg`。
 2. 打开磁盘映像，将 Deskfolk 拖入 `Applications`。
 
 安装包内已包含本机调度服务，无需额外安装 Python。当前 DMG 使用本地临时签名且未经公证，如果首次打开时遇到 Gatekeeper 拦截，请先确认安装包来源并完成校验，随后前往系统设置中的隐私与安全性页面按系统提示允许运行。
@@ -78,7 +78,7 @@ uv pip install --python .build/packenv/bin/python pyinstaller==6.22.3
 ./scripts/build-macos.sh
 ```
 
-构建完成后，安装包输出至 `dist/Deskfolk-0.3.11-arm64.dmg`。
+构建完成后，安装包输出至 `dist/Deskfolk-0.3.12-arm64.dmg`。
 
 运行离线测试可使用以下命令，测试过程不调用任何外部模型。
 

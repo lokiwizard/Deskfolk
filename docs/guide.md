@@ -6,18 +6,18 @@
 
 1. 在「智能体」页点击「模型配置」右侧的「新建配置」，选择本机提供商和模型，保存为可复用的卡片。同一 CLI 的不同模型可以分别保存，也可以让 CLI 选择默认模型。
 2. 点击侧栏顶部的「＋ 新建工作群」，或按 ⌘N 新建工作群，选择工作目录和模型卡片。为本群成员选择头像，点选推荐人名或输入自定义名字，再填写角色名称和职责提示词。群建好后也可邀请新成员。每个群的名字、角色提示词、头像和原生会话独立保存。
-3. 群聊默认自动分派。问候、讨论、查询进度通常直接回复。收到有明确交付物的请求时，接收成员可建卡并指派。你也可以用群聊或看板标题右侧的「新建任务」手动指派，快捷键为 ⌥⌘N。在输入框键入 `@` 或打开提及菜单，可请指定同事加入对话。
+3. 群聊默认自动分派。问候、讨论、查询进度通常直接回复。收到有明确交付物的请求时，接收成员可建卡并指派。你也可以用群聊或看板标题右侧的「新建任务」手动指派，快捷键为 ⌥⌘N。在输入框键入 `@` 或打开提及菜单，可连续点名多位同事。选择「只通知 @ 的成员」后，被点名的同事各收到一次，没有点名时只在群里留言。
 4. 成员可在群内互相点名、提问、答复或交接文件。发言抬头显示当时的名字、角色和模型。提及人类会产生群内系统消息，并列入「待我处理」。侧栏底部「我的资料」可设置你自己的名字、头像和桌面通知权限。打开提醒会跳到对应群的发言。
 5. 群聊右侧的「项目概览」显示各成员的执行、排队、等待交接、待验收或空闲状态，以及正在处理的任务。工具栏最右侧的检查器按钮可收起概览。在窄窗口中点击它会弹出概览。
 6. 正在工作时，聊天框上方显示「停止某某的任务」或「停止某某的回复」。也可从成员状态旁的停止图标或看板卡片进入。确认框会显示具体对象。中断后，已发送的消息和文件保留，其他任务继续。
-7. 「看板」按待处理、进行中、待验收、已完成显示任务，停止过任务的群会增加「已停止」一列。点开卡片后，「展开全文」可阅读完整交付要求。点交付文件会打开独立的阅读窗口，可拖动边缘调整大小或全屏，关闭后继续验收原任务。每个共享文件支持最多 240 KB 的 UTF-8 文本，可在「文件」中预览或导出。
+7. 「看板」按待处理、进行中、待验收、已完成显示任务，停止过任务的群会增加「已停止」一列。点开卡片后，「展开全文」可阅读完整交付要求。点交付文件会打开独立的阅读窗口，可拖动边缘调整大小或全屏，关闭后继续验收原任务。从聊天或「文件」页可分享 Markdown、Word、Excel、CSV、PDF、图片等本机文件，每个最多 25 MiB。群内按原格式保存和导出，预览使用 Markdown 阅读器或系统快速查看。智能体通过文本交付动作生成的文件上限为 240,000 字节。
 8. 点标题下的文件夹可以更换工作目录。两个群选用相同目录时，共享其中的普通项目文件。群聊历史、任务卡和版本化附件按群保存。「解散群聊」停止和取消本群回合，历史及文件转入只读归档。侧栏底部的齿轮可切换中文、英文和外观，外观默认跟随系统。
 
 侧栏底部齿轮中的「界面字体…」可搜索本机字体家族，并将正文字号调为 11–18 点。预览和已打开的群聊会即时更新，重启后沿用选择。点「恢复默认字体」可回到系统字体和 13 点正文。代码、路径和模型名继续使用等宽字形。
 
 智能体在群聊里用同事之间的口吻回复；需要交付长报告时，将正文放入文件。已有发言中的强调会显示为粗体，代码片段保留原样。
 
-在群聊里按 Return 发送，Shift–Return 换行。中文输入法组词时，回车先确认候选。输入 `@` 或点提及按钮会显示带头像的群成员。用 ↑、↓ 移动高亮，Return 插入名字，Esc 收起列表并保留草稿。插入名字后再按 Return 发送。输入框下方的回形针用于把本机文本资料共享到本群。群选项中的「暂停领取新工作」会让已开始的工作继续，新收到的消息和任务排队等待，点「恢复」即可继续处理。
+在群聊里按 Return 发送，Shift–Return 换行。中文输入法组词时，回车先确认候选。输入 `@` 或点提及按钮会显示带头像的群成员。用 ↑、↓ 移动高亮，Return 插入名字，Esc 收起列表并保留草稿。插入名字后再按 Return 发送。输入框下方的回形针用于把本机文件共享到本群。群选项中的「暂停领取新工作」会让已开始的工作继续，新收到的消息和任务排队等待，点「恢复」即可继续处理。
 
 「成员 → 成员设置」中，点「本群模型设置」整行即可展开。通过「从群聊移除」可让成员离群，未交付的任务可由留群成员接手。侧栏底部齿轮里的「界面字体…」支持字体家族和字号设置。头像选择器提供人物、动漫、吉卜力风、赛璐璐、柯南风、日系绘本、森林动物、像素人物八组画像，每组 27 张，也可以选择本机图片。
 
@@ -43,7 +43,7 @@ Choose a **Global prompt assistant** in **Agents** to draft role instructions. R
 
 Open the calendar in the composer. A dot marks each day with messages in this group. Select a day to read it, use the arrows to browse months, or click the month heading to jump to a year or month. The footer also opens the entire month or year. Dates use your local time zone. Choose **Jump to latest** to return to the live conversation.
 
-Press Return to send and Shift–Return for a new line. Type `@` to pick a teammate by avatar and name. Use the paperclip to share a local text file. **Pause new work** lets current turns finish and holds queued messages and tasks until you resume. **Member Settings → Remove from group** ends that member’s participation and keeps their history. The sidebar gear opens **Interface Font**, where you can change the family and size or restore the system font.
+Press Return to send and Shift–Return for a new line. Type `@` to pick a teammate by avatar and name. Mention several teammates in one message to notify each of them once, even when **Notify mentioned members only** is selected. Use the paperclip to share Markdown, Word, Excel, CSV, PDF, image files and other attachments up to 25 MiB each. Share and export preserve the original bytes. **Pause new work** lets current turns finish and holds queued messages and tasks until you resume. **Member Settings → Remove from group** ends that member’s participation and keeps their history. The sidebar gear opens **Interface Font**, where you can change the family and size or restore the system font.
 
 In a task, choose **Show full instructions** to read the complete brief. Attachments open in a separate, resizable window with native full-screen support. Markdown reports open with formatted headings, lists and tables. Choose **Source** to read the original Markdown. Closing the preview returns you to the task.
 

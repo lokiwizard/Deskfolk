@@ -352,7 +352,7 @@ class WorkroomTests(unittest.TestCase):
         room,other=self.room("Live"),self.room("Independent")
         def status(r:int,actor:str)->dict:
             return next(m["activity"] for m in self.store.snapshot(r)["members"] if m["agent"]==actor)
-        self.assertEqual(status(room,self.profile),{"state":"available"})
+        self.assertEqual(status(room,self.profile),{"state":"idle"})
         self.store.mutate(room,"tasks",{"title":"Summarize","to":self.profile,"body":"Summarize the figures"})
         task=self.store.snapshot(room)["tasks"][0]["id"]
         self.assertEqual(status(room,self.profile),{"state":"queued","task":task})
@@ -361,7 +361,7 @@ class WorkroomTests(unittest.TestCase):
         self.store.mutate(room,"pause",{"paused":False})
         job=self.take()
         self.assertEqual(status(room,self.profile)["state"],"running")
-        self.assertEqual(status(other,self.profile)["state"],"available")
+        self.assertEqual(status(other,self.profile)["state"],"idle")
 
         self.store.apply(job,self.result("writer","m",[{"type":"ask","to":self.reviewer,"body":"Which total?"}]))
         self.assertEqual(status(room,self.profile),{"state":"waiting","task":task})
@@ -373,7 +373,7 @@ class WorkroomTests(unittest.TestCase):
         self.assertEqual(status(room,self.profile)["state"],"idle")
         self.store.mutate(room,"disband",{})
         self.assertEqual(status(room,self.profile)["state"],"closed")
-        self.assertEqual(status(other,self.profile)["state"],"available")
+        self.assertEqual(status(other,self.profile)["state"],"idle")
 
     def test_edited_configuration_can_join_the_same_group(self) -> None:
         room=self.room("Planning")
@@ -658,13 +658,48 @@ class WorkroomTests(unittest.TestCase):
         seen=self.store.snapshot(room)["jobs"][0]["seen"]
         self.assertIn(original,seen);self.assertNotIn(last,seen)
 
-    def test_group_directory_is_absolute_and_post_only_never_dispatches(self) -> None:
+    def test_group_directory_is_absolute_and_unaddressed_note_stays_quiet(self) -> None:
         with self.assertRaisesRegex(ValueError,"绝对目录"):
             self.store.create({"title":"Relative","cwd":".","members":[self.identity(self.profile,"Writer")]})
         room=self.room("Notes")
-        self.store.mutate(room,"message",{"body":"@Writer a note for tomorrow", "post_only":True})
+        self.store.mutate(room,"message",{"body":"Send tomorrow's notes to contact@Writer.example", "post_only":True})
         state=self.store.snapshot(room)
-        self.assertEqual(state["messages"][0]["mentions"],[self.profile]);self.assertFalse(state["jobs"]);self.assertFalse(state["tasks"])
+        self.assertEqual(state["messages"][0]["mentions"],[]);self.assertFalse(state["jobs"]);self.assertFalse(state["tasks"])
+
+    def test_mentions_only_dispatches_each_named_member_once_even_with_one_slot(self) -> None:
+        room=self.room("Notes")
+        other=self.room("Other")
+        self.store.mutate(room,"message",{"body":"＠Writer@Checker，@Writer 请各说一句", "post_only":True})
+        state=self.store.snapshot(room)
+        post,=state["messages"]
+        self.assertEqual(post["mentions"],[self.profile,self.reviewer])
+        self.assertEqual([j["agent"] for j in state["jobs"]],[self.profile,self.reviewer])
+        for i,actor in enumerate(post["mentions"]):
+            job=self.take()
+            self.assertEqual((job["agent"],job["message"]),(actor,post["id"]))
+            self.assertIsNone(self.store.claim())
+            _,_,prompt=self.store.context(job)
+            context=json.loads(prompt.split("工作上下文\n",1)[1])
+            self.assertEqual(context["incoming"]["mentions"],post["mentions"])
+            self.store.apply(job,self.result(f"session-{i}","model",[],f"Reply {i}"))
+        state=self.store.snapshot(room)
+        self.assertEqual([m["reply"] for m in state["messages"][1:]],[post["id"],post["id"]])
+        self.assertEqual([j["status"] for j in state["jobs"]],["done","done"])
+        self.assertEqual(state["tasks"],[])
+        self.assertFalse(self.store.snapshot(other)["jobs"])
+
+    def test_multiple_recipients_can_propose_the_same_tracked_deliverable(self) -> None:
+        room=self.room("Project")
+        self.store.set_provider_limits({"codex":2})
+        self.store.mutate(room,"message",{"to":self.profile,"body":"@Checker Please prepare the report together."})
+        lead,peer=self.take(),self.take()
+        create={"type":"create_task","to":self.profile,"title":"Report","body":"Write report.md"}
+        for job in [peer,lead]:
+            self.store.apply(job,self.result(job["agent"],"model",[create]))
+        state=self.store.snapshot(room)
+        card,=state["tasks"]
+        self.assertEqual((card["owner"],card["source_message"]),(self.profile,lead["message"]))
+        self.assertEqual([j["status"] for j in state["jobs"]],["done","done","queued"])
 
 if __name__=="__main__":
     unittest.main()

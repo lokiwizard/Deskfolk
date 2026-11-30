@@ -1,3 +1,6 @@
+import hashlib
+import io
+import json
 import shutil
 import tempfile
 import unittest
@@ -5,7 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from scripts.sample_record import materialize
-from workroom import Store
+from workroom import UPLOAD_LIMIT, Store
 
 
 class GroupFileTests(unittest.TestCase):
@@ -32,6 +35,63 @@ class GroupFileTests(unittest.TestCase):
     def put(self, room: int, name: str, content: str) -> dict:
         self.store.mutate(room, "files", {"name": name, "content": content})
         return self.store.snapshot(room)["files"][-1]
+
+    def test_upload_preserves_bytes_versions_and_room_context(self) -> None:
+        room, peer = self.room("Planning"), self.room("Other")
+        self.put(peer, "private.md", "another group's file")
+        note = self.put(room, "notes.md", "# Meeting notes\n")
+        fixtures = (b"%PDF-1.7\n" + b"ASCII PDF stream" * 18_000, b"%PDF-1.7\n\0\xff")
+        name = "提案 + A&B.pdf"
+        ids = [self.store.upload_file(room, name, io.BytesIO(data), len(data)) for data in fixtures]
+        state = self.store.snapshot(room)
+        self.assertFalse(state["jobs"])
+        for fid, data in zip(ids, fixtures):
+            file = next(f for f in state["files"] if f["id"] == fid)
+            self.assertEqual((file["name"], file["size"], file["sha"]),
+                             (name, len(data), hashlib.sha256(data).hexdigest()))
+            self.assertEqual(Path(file["path"]).read_bytes(), data)
+            self.assertTrue(any(m["kind"] == "upload" and m["refs"] == [fid] for m in state["messages"]))
+        self.store.mutate(room, "message", {"body": "@Lee 请看附件", "to": ""})
+        job = self.store.claim()
+        self.assertIsNotNone(job)
+        prompt = self.store.context(job)[2]
+        catalog = {f["id"]: f for f in json.loads(prompt.split("\n工作上下文\n")[1])["shared_files"]}
+        self.assertEqual(set(catalog), {*ids, note["id"]})
+        self.assertEqual(catalog[note["id"]]["text"], "# Meeting notes\n")
+        for fid in ids:
+            self.assertEqual(catalog[fid]["media_type"], "application/pdf")
+            self.assertNotIn("text", catalog[fid])
+            self.assertNotIn("unavailable", catalog[fid])
+        self.assertEqual(self.store.snapshot(room)["jobs"][0]["seen"], [note["id"]])
+        self.store.delete_file(room, ids[1])
+        reopened = Store(self.root)
+        try:
+            versions = [f for f in reopened.snapshot(room)["files"] if f["name"] == name]
+            self.assertEqual([f["id"] for f in versions], [ids[0]])
+            self.assertEqual(Path(versions[0]["path"]).read_bytes(), fixtures[0])
+        finally:
+            reopened.close()
+
+    def test_upload_boundaries_and_interrupted_transactions(self) -> None:
+        room = self.room("Intake")
+        for bad_name, source, count in (("x", b"", UPLOAD_LIMIT+1), ("x", b"a", 2), ("../a", b"", 0)):
+            with self.subTest(name=bad_name, size=count), self.assertRaises(ValueError):
+                self.store.upload_file(room, bad_name, io.BytesIO(source), count)
+        with patch.object(self.store, "msg", side_effect=ValueError("rollback")), self.assertRaises(ValueError):
+            self.store.upload_file(room, "rollback.bin", io.BytesIO(b"data"), 4)
+        self.assertFalse(any(self.folder(room).rglob("rollback.bin")))
+        self.assertEqual(self.store.snapshot(room)["files"], [])
+        for size in (0, UPLOAD_LIMIT):
+            self.store.upload_file(room, "bytes.bin", io.BytesIO(b"\0"*size), size)
+        self.assertEqual([f["size"] for f in self.store.snapshot(room)["files"]], [0, UPLOAD_LIMIT])
+        store = self.store
+        class ClosingSource(io.BytesIO):
+            def read(self, size: int = -1) -> bytes:
+                store.mutate(room, "disband", {})
+                return super().read(size)
+        with self.assertRaisesRegex(ValueError, "只读"):
+            self.store.upload_file(room, "raced.bin", ClosingSource(b"x"), 1)
+        self.assertFalse(any(self.folder(room).rglob("raced.bin")))
 
     def test_folder_names_collisions_and_external_directories(self) -> None:
         reserved = self.root / "rooms/Shared Files/Calendar"

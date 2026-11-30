@@ -16,7 +16,9 @@ import ScreenCaptureKit
     }
 
     @MainActor func check() async throws {
-        guard CommandLine.arguments.contains("--data-dir") else { throw APIError(message:"test requires isolated data") }
+        guard CommandLine.arguments.contains("--data-dir"),ProcessInfo.processInfo.environment["DESKFOLK_OFFLINE_TEST"]=="1" else {
+            throw APIError(message:"test requires isolated data and DESKFOLK_OFFLINE_TEST=1")
+        }
         await store.start()
         guard store.ready, let room = store.data.rooms.first, let window = NSApp.windows.first(where: { $0.isVisible }) else {
             throw APIError(message: "example could not start: \(store.serviceIssue)")
@@ -35,6 +37,7 @@ import ScreenCaptureKit
         }
         let draft = store.draft(in:room.id)
         draft.recipient = "note"
+        try await store.mutate("pause",["paused":true],in:room.id)
         let original = store.messages.last?.id ?? 0
         let currentPosts = { self.store.messages.filter { $0.id > original && $0.sender == "user" } }
         let automatic = NSRange(location:NSNotFound,length:0)
@@ -172,6 +175,21 @@ import ScreenCaptureKit
         }
         replaceDraft("")
         print("PASS inline and toolbar arrows, list boundaries, filtered selection, Escape, keypad Enter and IME priority; choosing a mention preserves the draft without sending.")
+        let previousJob=store.jobs.map(\.id).max() ?? 0
+        replaceDraft("＠")
+        try key()
+        editor.insertText("@",replacementRange:automatic)
+        try key([],code:125)
+        try key()
+        editor.insertText("请分别回复",replacementRange:automatic)
+        try key()
+        try await latest()
+        let expected=Array(choices.prefix(2).map(\.id))
+        guard currentPosts().count==3,currentPosts().last?.mentions==expected,
+              store.jobs.filter({$0.id>previousJob}).map(\.agent)==expected else {
+            throw APIError(message:"two selected mentions did not create two room-local deliveries in mentions-only mode")
+        }
+        print("PASS full-width @ and two keyboard selections in mentions-only mode enqueue exactly one turn per member.")
         if CommandLine.arguments.contains("--check-pointer") {
             guard let display = NSScreen.screens.first else { throw APIError(message:"screen missing") }
             func quartz(_ point: CGPoint) -> CGPoint { CGPoint(x:point.x,y:display.frame.maxY-point.y) }

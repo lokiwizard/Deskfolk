@@ -76,7 +76,7 @@ struct BoardView:View {
             }.frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
             }.buttonStyle(.plain).accessibilityValue(stateNames[task.status] ?? "")
             if let file=store.index.taskFiles[task.id]?.last{
-                Button{store.preview(file)}label:{Label(file.name,systemImage:"doc.text").officeFont(.caption).lineLimit(1)}.buttonStyle(.plain).foregroundStyle(Office.accent)
+                Button{store.preview(file)}label:{Label(file.name,systemImage:AttachmentKind(file.name).symbol).officeFont(.caption).lineLimit(1)}.buttonStyle(.plain).foregroundStyle(Office.accent)
             }
             if task.status=="review" && store.data.room?.isClosed==false{
                 Button(L("通过验收")){store.perform{try await store.mutate("accept",["task":task.id],in:task.room)}}.buttonStyle(.bordered).controlSize(.small)
@@ -116,7 +116,7 @@ struct DocumentsView:View {
                     ForEach(store.documents.reversed()){doc in
                         HStack(spacing:8) {
                         Button{store.preview(doc)}label:{
-                            HStack(spacing:10){Image(systemName:doc.name.hasSuffix(".csv") ? "tablecells":"doc.text").font(.system(size:15)).foregroundStyle(Office.accent).frame(width:24)
+                            HStack(spacing:10){Image(systemName:AttachmentKind(doc.name).symbol).font(.system(size:15)).foregroundStyle(Office.accent).frame(width:24)
                                 Text(doc.name).officeFont(.callout, weight: .medium).lineLimit(1)
                                 if duplicateNames.contains(doc.name) { Text("#\(doc.id)").officeFont(.caption).monospacedDigit().foregroundStyle(.secondary) }
                                 Spacer();Text(store.name(doc.author)).frame(width:86,alignment:.leading)
@@ -166,27 +166,19 @@ struct MembersView:View {
         let panel = NSOpenPanel()
         panel.title = L("共享文件到群聊…")
         panel.prompt = L("共享")
-        panel.message = L("群成员可在「文件」中查看。支持 UTF-8 文本，如 Markdown、CSV 和代码，每个文件最多 240 KB。")
+        panel.message = L("可选择文档、表格、PDF、图片等文件，每个附件最多 25 MiB。")
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = true
         let result: NSApplication.ModalResponse
         if let window { result = await panel.beginSheetModal(for: window) }
         else { result = await panel.begin() }
         guard result == .OK else { return }
+        var failures: [String] = []
         for url in panel.urls {
-            let content = try await readSharedText(url)
-            _ = try await store.request("/api/rooms/\(room)/files", ["name": url.lastPathComponent, "content": content])
+            do { try await store.uploadAttachment(url, to: room) }
+            catch { failures.append("\(url.lastPathComponent) · \(error.localizedDescription)") }
         }
         try await store.refresh()
+        if !failures.isEmpty { throw APIError(message: failures.joined(separator: "\n")) }
     }
-}
-
-private func readSharedText(_ url:URL) async throws -> String {
-    let limit=240_000
-    let error=APIError(message:L("请选择不超过 240 KB 的 UTF-8 文本文件"))
-    if let size=try url.resourceValues(forKeys:[.fileSizeKey]).fileSize,size>limit {throw error}
-    let handle=try FileHandle(forReadingFrom:url);defer {try? handle.close()}
-    let bytes=try handle.read(upToCount:limit+1) ?? Data()
-    guard bytes.count<=limit,let text=String(data:bytes,encoding:.utf8) else {throw error}
-    return text
 }

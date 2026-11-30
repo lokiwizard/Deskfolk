@@ -18,8 +18,8 @@ struct MemberActivity: Decodable {
         case "cancelled": return L("已停止")
         case "failed": return L("需处理")
         case "closed": return L("已归档")
-        case "idle": return L("空闲")
-        default: return L("等待任务")
+        case "idle", "available": return L("空闲")
+        default: return L("未知状态")
         }
     }
     var symbol: String {

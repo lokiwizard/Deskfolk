@@ -1,5 +1,14 @@
 # Deskfolk 发布验证
 
+## 0.3.12 · macOS 14 及以上 · Apple Silicon
+
+- 80 项离线测试通过，覆盖新成员和完成交互后的空闲状态、多人提及、同一提供商排队、文件版本和群间隔离。[测试代码](tests/)
+- 在原生聊天框用方向键依次选中两位成员，然后按回车发送。聊天记录中有一条新消息，每位成员各收到一个执行回合。[输入框验收](scripts/checks/ChatComposerCheck.swift)
+- 在原生应用中上传和导出 Markdown、Word、Excel、PDF、PNG、空文件和未识别格式的二进制文件，逐一核对内容。系统快速查看在本机渲染了 Word、Excel、PDF 和 PNG。另测了 25 MiB 边界、传输中断、历史附件兼容、跨群访问及删除后的访问。[原生附件验收](scripts/checks/AttachmentCheck.swift) · [接口验收](tests/test_attachment_http.py)
+- 安装包只读挂载后，主程序和内置服务通过严格签名校验。安装包内置服务通过附件接口测试。本版采用本地临时签名，未经 Apple 公证。测试使用临时群与离线数据，真实模型调用为零。
+
+安装包 `Deskfolk-0.3.12-arm64.dmg` 的 SHA-256 为 `a1761f0991c1d1f584d0a0b4398e9366cff698255bea1d65a214fcd8632b3684`。
+
 ## 0.3.11 · macOS 14 及以上 · Apple Silicon
 
 在源码根目录运行离线回归。测试使用临时 SQLite 数据库、模拟智能体和已保存的样例回执。

@@ -8,6 +8,7 @@ import hmac
 import os
 import signal
 import select
+import shutil
 import socket
 import time
 import sqlite3
@@ -16,7 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlsplit
 
-from workroom import BASE, WORKER_LIMIT, Store, safe_error
+from workroom import BASE, UPLOAD_LIMIT, WORKER_LIMIT, Store, attachment_type, safe_error
 from agents import PRODUCT_NAME, VERSION
 from data_directory import migrate_default_directory
 
@@ -26,15 +27,18 @@ def serve(store:Store,port:int,endpoint:Path|None,parent:int)->None:
     class Handler(BaseHTTPRequestHandler):
         server_version=PRODUCT_NAME+"/"+VERSION
 
-        def output(self,status:int,body:bytes,mime:str,extra:dict[str,str]|None=None)->None:
+        def response_headers(self,status:int,size:int,mime:str,extra:dict[str,str]|None=None)->None:
             self.send_response(status)
             self.send_header("Content-Type",mime)
-            if status!=304:self.send_header("Content-Length",str(len(body)))
+            if status!=304:self.send_header("Content-Length",str(size))
             self.send_header("Cache-Control","no-store")
             self.send_header("X-Content-Type-Options","nosniff")
             self.send_header("Content-Security-Policy","default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
             for k,v in (extra or {}).items():self.send_header(k,v)
             self.end_headers()
+
+        def output(self,status:int,body:bytes,mime:str,extra:dict[str,str]|None=None)->None:
+            self.response_headers(status,len(body),mime,extra)
             if body:self.wfile.write(body)
 
         def obj(self,data:object,status:int=200)->None:
@@ -87,23 +91,34 @@ def serve(store:Store,port:int,endpoint:Path|None,parent:int)->None:
                     room,fid=int(parts[2]),int(parts[4])
                     with store.connect() as c:
                         f=store.one(c,"SELECT f.*,r.files_folder FROM files f JOIN rooms r ON r.id=f.room WHERE f.room=? AND f.id=? AND f.deleted=0",room,fid)
-                        raw=store.file_path(f,f["files_folder"]).read_bytes()
-                    attachment="download" in parse_qs(url.query,keep_blank_values=True)
-                    headers={"Content-Disposition":"attachment; filename*=UTF-8''"+quote(f["name"])} if attachment else {}
-                    return self.output(200,raw,"text/plain; charset=utf-8",headers)
+                        source=store.file_path(f,f["files_folder"]).open("rb")
+                    with source:
+                        mime=attachment_type(f["name"])
+                        headers={"Content-Disposition":"attachment; filename*=UTF-8''"+quote(f["name"],safe="")}
+                        self.response_headers(200,os.fstat(source.fileno()).st_size,mime,headers)
+                        try:shutil.copyfileobj(source,self.wfile,length=128*1024)
+                        except (BrokenPipeError,ConnectionResetError):pass
+                    return
                 self.obj({"error":"未找到"},404)
             except (OSError,ValueError) as err:self.obj({"error":str(err)},404)
 
         def do_POST(self)->None:
             if not self.local() or self.headers.get("Origin","http://"+self.headers.get("Host",""))!="http://"+self.headers.get("Host",""):
                 return self.obj({"error":"来源不匹配"},403)
-            if self.headers.get_content_type()!="application/json":return self.obj({"error":"需要 JSON"},415)
             try:
-                size=int(self.headers.get("Content-Length","0"))
+                url=urlsplit(self.path)
+                parts=url.path.strip("/").split("/")
+                size=int(self.headers.get("Content-Length","-1"))
+                if self.headers.get_content_type()=="application/octet-stream" and len(parts)==4 and parts[:2]==["api","rooms"] and parts[3]=="files":
+                    if not 0<=size<=UPLOAD_LIMIT:return self.obj({"error":"每个附件最多 25 MiB"},413)
+                    names=parse_qs(url.query,keep_blank_values=True).get("name",[])
+                    if len(names)!=1:raise ValueError("需要普通文件名")
+                    fid=store.upload_file(int(parts[2]),names[0],self.rfile,size)
+                    return self.obj({"ok":True,"file":fid},201)
+                if self.headers.get_content_type()!="application/json":return self.obj({"error":"需要 JSON"},415)
                 if not 0<size<=1_500_000:return self.obj({"error":"请求大小无效"},413)
                 data=json.loads(self.rfile.read(size))
                 if not isinstance(data,dict):raise ValueError("需要 JSON 对象")
-                parts=urlsplit(self.path).path.strip("/").split("/")
                 if parts==["api","rooms"]:return self.obj({"room":store.create(data)},201)
                 if parts==["api","profiles"]:return self.obj({"profile":store.profile(data)},201)
                 if parts==["api","preferences","prompt-profile"]:

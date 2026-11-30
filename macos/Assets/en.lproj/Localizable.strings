@@ -34,8 +34,8 @@
 "保存" = "Save";
 "先创建智能体…" = "Create an agent first…";
 "全群" = "Everyone";
-"全群 · 仅留言" = "Everyone · post only";
-"全群（仅留言）" = "Everyone (post only)";
+"仅通知 @ 成员" = "Mentions only";
+"只通知 @ 的成员" = "Notify mentioned members only";
 "公文包" = "Briefcase";
 "共享文件" = "Shared a file";
 "共享文件…" = "Share files…";
@@ -186,7 +186,8 @@
 "解散群聊…" = "Close group…";
 "解散群聊？" = "Close this group?";
 "设置本群身份" = "Set group identities";
-"请选择不超过 240 KB 的 UTF-8 文本文件" = "Choose a UTF-8 text file up to 240 KB";
+"请选择普通文件" = "Choose a regular file.";
+"每个附件最多 25 MiB" = "Each attachment can be up to 25 MiB.";
 "调度器未启动。" = "The local service didn’t start.";
 "请先退出正在使用这份数据的旧版应用，再点重试。" = "Quit the previous app using this data, then click Retry.";
 "Deskfolk 目录中已有其他文件。请将这些文件移到别处，再点重试。" = "The Deskfolk folder already contains other files. Move them elsewhere, then click Retry.";
@@ -344,7 +345,8 @@
 "等待执行" = "Awaiting dispatch";
 "已归档" = "Archived";
 "空闲" = "Idle";
-"等待任务" = "Available";
+"未知状态" = "Unknown status";
+"附件传输不完整" = "The attachment transfer was incomplete.";
 "项目概览" = "Group overview";
 "当前任务" = "Current tasks";
 "打开看板" = "Open board";
@@ -441,7 +443,7 @@
 "已处理 32 轮，现已暂停领取新工作。选择「恢复领取新工作」可继续处理排队的消息和任务。" = "The group has completed 32 turns. Choose “Resume new work” to continue processing queued messages and tasks.";
 "共享文件到群聊…" = "Share files with the group…";
 "共享" = "Share";
-"群成员可在「文件」中查看。支持 UTF-8 文本，如 Markdown、CSV 和代码，每个文件最多 240 KB。" = "Members can open these in Files. Choose UTF-8 text files such as Markdown, CSV, or code, up to 240 KB each.";
+"可选择文档、表格、PDF、图片等文件，每个附件最多 25 MiB。" = "Share documents, spreadsheets, PDFs, images, and other files, up to 25 MiB each.";
 "从群聊移除…" = "Remove from group…";
 "将%@移出群聊？" = "Remove %@ from this group?";
 "移除成员" = "Remove member";

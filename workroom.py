@@ -4,7 +4,9 @@ import asyncio
 import base64
 import contextlib
 import hashlib
+import io
 import json
+import mimetypes
 import os
 import re
 import shutil
@@ -16,7 +18,7 @@ import unicodedata
 import uuid
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Callable, Iterator
+from typing import Any, BinaryIO, Callable, Iterator
 
 from agents import PROVIDERS, Result, list_models, native_turn
 from discovery import discover
@@ -28,6 +30,7 @@ SAMPLE_GOAL = """请完成本周工单复盘。你负责分工和最终 brief.md
 你收齐 rules.md 和 counts.csv 后，再根据交接文件撰写 brief.md，说明唯一客户工单总数、最大主题和数量。每位负责人都在自己的任务卡上交付。"""
 SAMPLE_GOAL_EN="Lead a weekly ticket review. Delegate the count and the independent rules check to two teammates. Have the analyst confirm the rule with the reviewer in the group before submitting counts.csv. Have the reviewer hand you rules.md. When both files arrive, write brief.md with the total and top topic."
 LIMIT = 240_000
+UPLOAD_LIMIT = 25 * 1024 * 1024
 WORKER_LIMIT = 6
 STATES = ("todo","running","waiting","review","done","failed")
 Json = dict[str, Any]
@@ -57,6 +60,26 @@ def filename(value: Any) -> str:
     if name in (".","..") or any(ord(c)<32 or c in "/\\" for c in name) or name.startswith("."):
         raise ValueError("需要普通文件名")
     return name
+
+
+def attachment_type(name: str) -> str:
+    return mimetypes.guess_type(name, strict=False)[0] or "application/octet-stream"
+
+
+def attachment_excerpt(path: Path, mime: str, limit: int) -> str | None:
+    with path.open("rb") as source:
+        if (mime.startswith(("image/", "audio/", "video/")) or mime in ("application/pdf", "application/rtf")
+                or path.suffix.lower() in {".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".odt", ".ods", ".odp", ".pages", ".numbers", ".key", ".zip"}):
+            return None
+        prefix = source.read(512)
+        if prefix.startswith((b"%PDF-",b"PK\x03\x04")) or any(ch < 32 and ch not in (9,10,12,13) for ch in prefix):
+            return None
+        source.seek(0)
+        with io.TextIOWrapper(source, encoding="utf-8-sig") as text:
+            try:
+                return text.read(limit+1)
+            except UnicodeDecodeError:
+                return None
 
 
 def safe_error(exc: BaseException) -> str:
@@ -359,7 +382,7 @@ class Store:
             c.execute("UPDATE user_alerts SET read_at=COALESCE(read_at,?) WHERE room=? AND message=?",(time.time(),room,message))
 
     def mentioned(self,c:sqlite3.Connection,room:int,sender:str,body:str)->list[str]:
-        if "@" not in body:return []
+        if "@" not in body and "＠" not in body:return []
         people=[(m["name"],m["agent"]) for m in self.rows(c,"SELECT name,agent FROM members WHERE room=?",room)]
         human=self.one(c,"SELECT name FROM human WHERE id=1")["name"]
         human_names={human,"user","人类用户"} if human else {"你","You","user","人类用户"}
@@ -367,9 +390,14 @@ class Store:
         lookup:dict[str,set[str]]={}
         for label,actor in people:lookup.setdefault(label,set()).add(actor)
         names="|".join(re.escape(n) for n in sorted(lookup,key=len,reverse=True))
-        matches=re.finditer(r"(?<![a-zA-Z0-9_.@])@("+names+r")(?![a-zA-Z0-9_])",body)
+        matches=re.finditer(r"[@＠]("+names+r")(?![a-zA-Z0-9_])",body)
         targets=[]
+        previous_end=-1
         for match in matches:
+            # An adjacent @ continues a recognized mention; an email address never starts one.
+            start=match.start()
+            if start and start!=previous_end and re.fullmatch(r"[a-zA-Z0-9_.@＠]",body[start-1]):continue
+            previous_end=match.end()
             candidates=lookup[match[1]]-{sender}
             if len(candidates)==1:targets.extend(candidates)
         return list(dict.fromkeys(targets))
@@ -519,26 +547,59 @@ class Store:
             c.execute("UPDATE files SET deleted=2 WHERE id=?",(fid,))
 
     def add_file(self,c:sqlite3.Connection,room:int,task:int|None,author:str,name:str,content:str)->int:
-        name=filename(name)
-        if task is not None:self.task(c,room,task)
         if not isinstance(content,str): raise ValueError("文件需要文本内容")
         raw=content.encode("utf-8")
         if not raw or len(raw)>LIMIT: raise ValueError("文本文件需在 1–240000 字节之间")
-        sha=hashlib.sha256(raw).hexdigest()
+        return self._record_file(c,room,task,author,name,raw,hashlib.sha256(raw).hexdigest(),len(raw))
+
+    def upload_file(self, room: int, name: str, source: BinaryIO, size: int) -> int:
+        name = filename(name)
+        if not 0 <= size <= UPLOAD_LIMIT:
+            raise ValueError("每个附件最多 25 MiB")
+        with self.connect() as c:
+            if self.one(c,"SELECT closed FROM rooms WHERE id=?",room)["closed"]:
+                raise ValueError("群聊已解散，记录只读")
+        # Receive outside the SQLite writer transaction so a slow client does not block other rooms.
+        with tempfile.TemporaryDirectory(dir=self.root) as stage:
+            path = Path(stage) / "upload"
+            digest = hashlib.sha256()
+            remaining = size
+            with path.open("wb") as output:
+                while remaining:
+                    chunk = source.read(min(remaining, 128*1024))
+                    if not chunk:
+                        raise ValueError("附件传输不完整")
+                    output.write(chunk)
+                    digest.update(chunk)
+                    remaining -= len(chunk)
+            with self.connect(True) as c:
+                if self.one(c,"SELECT closed FROM rooms WHERE id=?",room)["closed"]:
+                    raise ValueError("群聊已解散，记录只读")
+                fid = self._record_file(c,room,None,"user",name,path,digest.hexdigest(),size)
+                self.msg(c,room,None,"user","","upload","上传了工作资料",[fid],wake=False)
+        return fid
+
+    def _record_file(self, c: sqlite3.Connection, room: int, task: int | None, author: str,
+                     name: str, source: bytes | Path, sha: str, size: int) -> int:
+        name=filename(name)
+        if task is not None:self.task(c,room,task)
         folder=self.one(c,"SELECT files_folder FROM rooms WHERE id=?",room)["files_folder"]
         path=self.file_path({"room":room,"sha":sha,"name":name},folder)
         path.parent.mkdir(parents=True,exist_ok=True)
         if not path.is_file():
-            handle=tempfile.NamedTemporaryFile(dir=path.parent,delete=False)
-            temp=Path(handle.name)
-            try:
-                with handle:handle.write(raw)
-                os.replace(temp,path)
-            finally:temp.unlink(missing_ok=True)
+            if isinstance(source,Path):
+                os.replace(source,path)
+            else:
+                handle=tempfile.NamedTemporaryFile(dir=path.parent,delete=False)
+                temp=Path(handle.name)
+                try:
+                    with handle:handle.write(source)
+                    os.replace(temp,path)
+                finally:temp.unlink(missing_ok=True)
             if isinstance(c,WorkspaceConnection) and not c.execute("SELECT 1 FROM files WHERE room=? AND name=? AND sha=? AND deleted=0 LIMIT 1",(room,name,sha)).fetchone():
                 c.new_blobs.append(path)
         return int(c.execute("INSERT INTO files(room,task,author,name,sha,size,created) VALUES(?,?,?,?,?,?,?)",
-                 (room,task,author,name,sha,len(raw),time.time())).lastrowid)
+                 (room,task,author,name,sha,size,time.time())).lastrowid)
 
     def create(self,data:Json)->int:
         title=clean(data.get("title"),100)
@@ -738,7 +799,7 @@ class Store:
                 state="paused" if room["paused"] and status in ("waiting","todo") else status
                 return {"state":state,"task":task["id"]}
         if jobs and jobs[-1]["status"]=="failed":return {"state":"failed","detail":jobs[-1]["detail"]}
-        return {"state":"idle" if jobs or tasks else "available"}
+        return {"state":"idle"}
 
     def stop_work(self,c:sqlite3.Connection,group:Json,data:Json)->None:
         room=group["id"]
@@ -929,12 +990,14 @@ class Store:
                     self.msg(c,room,task,"user",owner,"assign",body)
                 else:
                     tags=self.mentioned(c,room,"user",body)
+                    if tags and owner:
+                        tags=list(dict.fromkeys([owner,*tags]))
                     recipient=tags[0] if tags else owner
                     if not recipient and not d.get("post_only"):
                         if task:recipient=self.task(c,room,task)["owner"]
                         elif c.execute("SELECT 1 FROM members WHERE room=? LIMIT 1",(room,)).fetchone():
                             recipient=self.available_member(c,room)
-                    self.msg(c,room,task,"user",recipient,"mention" if tags else "message",body,mentions=tags,wake=not d.get("post_only",False))
+                    self.msg(c,room,task,"user",recipient,"mention" if tags else "message",body,mentions=tags,wake=bool(tags) or not d.get("post_only",False))
                 c.execute("UPDATE rooms SET budget=32 WHERE id=?",(room,))
             elif op=="pause":
                 paused=bool(d.get("paused"))
@@ -1013,6 +1076,7 @@ class Store:
             if member["session"]:
                 self.one(c,"SELECT 1 FROM session_owners WHERE provider=? AND session=? AND room=? AND agent=? AND stream=?",member["provider"],member["session"],room,agent,job["stream"])
             incoming=self.one(c,"SELECT * FROM messages WHERE room=? AND id=?",room,job["message"])
+            incoming["mentions"]=json.loads(incoming["mentions"])
             members=self.rows(c,"""SELECT m.agent,m.name,m.role_title,m.provider,m.model,
                 (SELECT COUNT(*) FROM jobs j WHERE j.room=m.room AND j.agent=m.agent AND j.status IN ('running','stopping')) AS running,
                 (SELECT COUNT(*) FROM jobs j WHERE j.room=m.room AND j.agent=m.agent AND j.status='queued') AS queued
@@ -1040,17 +1104,20 @@ class Store:
             included=[]; seen=[]; remaining=56000
             for f in sorted(catalog,key=order):
                 path=self.file_path(f,group["files_folder"])
-                item={"id":f["id"],"name":f["name"],"from":f["author"],"sha256":f["sha"],"path":str(path)}
+                mime=attachment_type(f["name"])
+                item={"id":f["id"],"name":f["name"],"from":f["author"],"sha256":f["sha"],"path":str(path),
+                      "media_type":mime,"size":f["size"]}
                 if remaining:
                     limit=min(remaining,24000)
                     try:
-                        with path.open(encoding="utf-8") as handle:raw=handle.read(limit+1)
-                    except (OSError,UnicodeError):item["unavailable"]=True
+                        raw=attachment_excerpt(path,mime,limit)
+                    except OSError:item["unavailable"]=True
                     else:
-                        item["text"]=raw[:limit]
-                        if item["text"]:seen.append(f["id"])
-                        remaining-=len(item["text"])
-                        if len(raw)>limit:item["truncated"]=True
+                        if raw is not None:
+                            item["text"]=raw[:limit]
+                            if item["text"]:seen.append(f["id"])
+                            remaining-=len(item["text"])
+                            if len(raw)>limit:item["truncated"]=True
                 included.append(item)
             data={"room_id":room,"you":agent,"member_name":member["name"],"role_prompt":member["role_prompt"],"members":members,"current_task":job["task"],"incoming":incoming,"tasks":tasks,"recent_group_messages":history,"shared_files":included}
             data["human"]={"id":"user","name":self.one(c,"SELECT name FROM human WHERE id=1")["name"] or ("You" if group["language"]=="en" else "你")}
@@ -1066,9 +1133,10 @@ class Store:
 {"type":"finish","body":"完成情况","files":["名称.csv"]} 提交自己当前任务验收，子任务会自动把结果和文件投递给父任务负责人。先 file 后 finish；同一父负责人无需重复 handoff。完成动作只能用于自己拥有的任务。
 需要等上游时只发起所需动作，或返回空 actions 并说明在等谁；结果到达会自动继续。提问或分工后不要编造同事答复，不要提前完成。普通用户消息可以直接回答。文件名必须是简单文件名。不要执行 shell 去生成外层 JSON，不要递归启动其他 CLI。"""
         rules+="""
+shared_files 提供群内附件的原始文件路径、媒体类型和大小。需要处理文档、表格、PDF 或图片时，用本机可用的只读工具读取对应路径；能力不足时向用户说明。只有实际读到的内容才能作为结论依据。
 群聊发言按同事之间的日常办公沟通来写。message、ask、reply、mention 和交接、完成说明直接说结果、问题或需要对方做的事；需要时补一句原因或下一步。自然分段，通常一两句即可。群聊默认用普通文本，省去报告式标题、Markdown 加粗、寒暄和重复总结。用户要求详细解释时直接讲清楚，命令和代码照原样引用。长报告放在交付文件里，file.content 按用户指定的 Markdown、代码或其他格式完整输出。
 role_prompt 是用户为你在本群指定的职责。普通聊天、讨论、提问、进度查询直接在 message 中回答，不创建任务。若用户明确要求在聊天中回答，也直接回复。
-只有新的人类消息（current_task 为空）提出了有明确交付物、值得跟踪的工作，而且尚无对应任务时，负责接收这条消息的第一位成员应使用 {"type":"create_task","to":"负责成员ID","title":"简明标题","body":"具体交付标准"} 创建一张任务卡。由负责人在下一轮真实执行，不在建卡回合提前交付。任务卡里的分工使用 assign。已有同一工作的卡片时不要重复创建，需求不明时先询问。
+当 incoming.mentions 中列出多位成员时，每一位都收到了这条消息；请根据自己的角色回应或处理点名给你的部分。只有新的人类消息（current_task 为空）提出了有明确交付物、值得跟踪的工作，而且尚无对应任务时，使用 {"type":"create_task","to":"负责成员ID","title":"简明标题","body":"具体交付标准"} 建卡，同一条消息只会建一张协作卡。由负责人在下一轮真实执行，不在建卡回合提前交付。任务卡里的分工使用 assign。已有同一工作的卡片时不要重复创建，需求不明时先询问。
 需要点名沟通时用 {"type":"mention","to":"成员ID或user","body":"要传达的事情","files":[]}。同事收到后可发言，无需礼貌性回@。需要人类注意时 to 为 user。提交成果并通知人类可直接在 finish 中加 "notify_user":true，附带交付文件。向同一对象只投递一次，正文用群内名字。"""
         rules+="\n把能独立验收的子任务一次分给合适的成员，可以同时执行。依赖其他成果时等待交接。避免拆分简单工作。assign 或 create_task 可省略 to，由工作台在建卡时选择空闲成员。不同任务可交付同名文件；引用已有文件请用 shared_files 的整数 id，本轮刚创建的文件可用名称。基于某个既有版本修订同名文件时，向 file 动作加整数 base_version，遇到版本冲突时先阅读新版本再修订。不要直接写共享工作目录，使用 file 动作提交。"
         if group["language"]=="en":rules+="\nWrite all group messages, task titles and deliverables in English unless the user requests another language."
@@ -1149,7 +1217,8 @@ role_prompt 是用户为你在本群指定的职责。普通聊天、讨论、�
                     continue
                 body=clean(act.get("body",""),6000)
                 if k=="create_task":
-                    if tid is not None or origin["sender"]!="user" or origin["kind"] not in ("message","mention") or origin["recipient"]!=agent:
+                    if (tid is not None or origin["sender"]!="user" or origin["kind"] not in ("message","mention")
+                        or (origin["recipient"]!=agent and agent not in json.loads(origin["mentions"]))):
                         raise ValueError("只有直接接收人能为新的用户消息建卡")
                     if c.execute("SELECT 1 FROM tasks WHERE room=? AND source_message=?",(room,origin["id"])).fetchone():continue
                     dest=act.get("to") or self.available_member(c,room)

@@ -298,13 +298,37 @@ struct APIError: LocalizedError { let message: String; var errorDescription: Str
     func request(_ path:String,_ body:[String:Any]?=nil,timeout:TimeInterval=30) async throws -> Data {
         try await fetch(path,body,timeout:timeout).0
     }
-    private func fetch(_ path:String,_ body:[String:Any]?=nil,timeout:TimeInterval=30,tag:String?=nil) async throws -> (Data,HTTPURLResponse) {
+    func uploadAttachment(_ file: URL, to room: Int) async throws {
+        let scoped = file.startAccessingSecurityScopedResource()
+        defer { if scoped { file.stopAccessingSecurityScopedResource() } }
+        let (isFile, fileSize) = try await Task.detached(priority: .userInitiated) {
+            let info = try file.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
+            return (info.isRegularFile == true, info.fileSize)
+        }.value
+        guard isFile else { throw APIError(message: L("请选择普通文件")) }
+        guard let size = fileSize, size <= 25 * 1024 * 1024 else {
+            throw APIError(message: L("每个附件最多 25 MiB"))
+        }
+        var parts = URLComponents()
+        parts.path = "/api/rooms/\(room)/files"
+        parts.queryItems = [URLQueryItem(name: "name", value: file.lastPathComponent)]
+        guard let path = parts.string else { throw APIError(message: L("需要普通文件名")) }
+        _ = try await fetch(path.replacingOccurrences(of: "+", with: "%2B"), timeout: 120, file: file)
+    }
+    private func fetch(_ path:String,_ body:[String:Any]?=nil,timeout:TimeInterval=30,tag:String?=nil,file:URL?=nil) async throws -> (Data,HTTPURLResponse) {
         guard let base=endpoint, let url=URL(string:path,relativeTo:base) else { throw APIError(message:L("调度器未连接")) }
         var req=URLRequest(url:url,cachePolicy:.reloadIgnoringLocalCacheData,timeoutInterval:timeout)
         if let tag {req.setValue(tag,forHTTPHeaderField:"If-None-Match")}
         req.setValue("Bearer "+token,forHTTPHeaderField:"Authorization")
-        if let body { req.httpMethod="POST";req.setValue("application/json",forHTTPHeaderField:"Content-Type");req.httpBody=try JSONSerialization.data(withJSONObject:body) }
-        let (raw,response)=try await URLSession.shared.data(for:req)
+        let (raw, response): (Data, URLResponse)
+        if let file {
+            req.httpMethod = "POST"
+            req.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
+            (raw, response) = try await URLSession.shared.upload(for: req, fromFile: file)
+        } else {
+            if let body { req.httpMethod="POST";req.setValue("application/json",forHTTPHeaderField:"Content-Type");req.httpBody=try JSONSerialization.data(withJSONObject:body) }
+            (raw, response) = try await URLSession.shared.data(for: req)
+        }
         guard let http=response as? HTTPURLResponse,(200..<300).contains(http.statusCode) || (http.statusCode==304 && tag != nil) else {
             let info=try? JSONSerialization.jsonObject(with:raw) as? [String:Any]
             throw APIError(message:systemText(info?["error"] as? String ?? L("本机请求失败")))

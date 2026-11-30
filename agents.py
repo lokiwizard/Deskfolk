@@ -15,7 +15,7 @@ from typing import Any, Callable
 
 from discovery import PROVIDERS, executable_path
 PRODUCT_NAME = "Deskfolk"
-VERSION = "0.3.11"
+VERSION = "0.3.12"
 Json = dict[str, Any]
 processes: set[int] = set()
 

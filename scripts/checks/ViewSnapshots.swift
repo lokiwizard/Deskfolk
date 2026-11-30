@@ -190,7 +190,7 @@ import Vision
             for _ in 0..<80 where store.members.filter({$0.activity.state=="running"}).count<2 {
                 try await Task.sleep(for:.milliseconds(80));try await store.refresh()
             }
-            guard store.members.filter({$0.activity.state=="running"}).count==2,store.members.contains(where:{$0.activity.state=="available"}) else{throw APIError(message:"未观察到两位并行成员与一位空闲成员")}
+            guard store.members.filter({$0.activity.state=="running"}).count==2,store.members.contains(where:{$0.activity.state=="idle"}) else{throw APIError(message:"未观察到两位并行成员与一位空闲成员")}
             try await save("成员状态")
             for _ in 0..<120 where store.tasks.contains(where:{$0.status != "review"}){
                 try await Task.sleep(for:.seconds(1));try await store.refresh()

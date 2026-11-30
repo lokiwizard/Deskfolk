@@ -13,7 +13,7 @@ import SwiftUI
     }
     private var fragment: Fragment?
     private var dismissed = false
-    private static let mention = try! NSRegularExpression(pattern: #"(?<![a-zA-Z0-9_.@])@([^@\s]*)\z"#)
+    private static let mention = try! NSRegularExpression(pattern: #"(?<![a-zA-Z0-9_.@＠])[@＠]([^@＠\s]*)\z"#)
 
     private func token(in editor: NSTextView) -> NSTextCheckingResult? {
         let selection = editor.selectedRange()

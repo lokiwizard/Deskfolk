@@ -1,5 +1,47 @@
 import AppKit
+import Quartz
 import SwiftUI
+import UniformTypeIdentifiers
+
+enum AttachmentKind {
+    case text, office, spreadsheet, image, pdf, media
+
+    init(_ filename: String) {
+        let ext = (filename as NSString).pathExtension.lowercased()
+        let type = UTType(filenameExtension: ext)
+        if type?.conforms(to: .image) == true { self = .image }
+        else if type?.conforms(to: .pdf) == true { self = .pdf }
+        else if type?.conforms(to: .spreadsheet) == true || ["csv", "tsv", "xls", "xlsx", "ods"].contains(ext) { self = .spreadsheet }
+        else if type?.conforms(to: .presentation) == true || ["doc", "docx", "docm", "odt", "rtf", "pages", "ppt", "pptx"].contains(ext) { self = .office }
+        else if type?.conforms(to: .audiovisualContent) == true { self = .media }
+        else { self = .text }
+    }
+
+    var symbol: String {
+        switch self {
+        case .text: return "doc.text"
+        case .office, .pdf: return "doc.richtext"
+        case .spreadsheet: return "tablecells"
+        case .image: return "photo"
+        case .media: return "play.rectangle"
+        }
+    }
+}
+
+enum AttachmentPreview {
+    case text(source: String, markup: String?)
+    case quickLook
+
+    init(name: String, bytes: Data) {
+        // Hand large files to the system renderer instead of constructing a large NSTextView/Markdown tree.
+        guard AttachmentKind(name) == .text, bytes.count <= 2 * 1024 * 1024,
+              !bytes.contains(0), let source = String(data: bytes, encoding: .utf8) else {
+            self = .quickLook
+            return
+        }
+        self = .text(source: source, markup: MarkdownReport.supports(name) ? try? MarkdownReport.body(source) : nil)
+    }
+}
 
 @MainActor final class FilePreviewWindows: NSObject, NSWindowDelegate {
     private final class ReaderWindow: NSWindow {
@@ -91,29 +133,30 @@ private struct FilePreview: View {
     let author: String
     let load: () async throws -> Data
     let close: () -> Void
-    @State private var text: String?
-    @State private var markup: String?
+    @State private var content: AttachmentPreview?
     @State private var showSource = false
     @State private var loadError: String?
     @State private var exportError: String?
 
     var body: some View {
         VStack(spacing: 0) {
-            if MarkdownReport.supports(document.name) {
+            if case .text(_, .some) = content {
                 HStack {
                     Spacer()
                     Picker(L("显示方式"), selection: $showSource) {
                         Text(L("预览")).tag(false)
                         Text(L("源码")).tag(true)
-                    }.pickerStyle(.segmented).labelsHidden().frame(width: 158).disabled(markup == nil)
+                    }.pickerStyle(.segmented).labelsHidden().frame(width: 158)
                     Spacer()
                 }.padding(.vertical, 8)
                 Divider()
             }
             Group {
-                if let text {
+                if case .text(let text, let markup) = content {
                     if !showSource, let markup { ReportReader(markup:markup) }
                     else { DocumentText(text:text, name:document.name) }
+                } else if case .quickLook = content {
+                    SystemFilePreview(url: URL(fileURLWithPath: document.path))
                 } else if let loadError {
                     Text(loadError).foregroundStyle(.secondary).textSelection(.enabled).padding()
                 } else {
@@ -126,7 +169,7 @@ private struct FilePreview: View {
                     .officeFont(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                 Spacer()
                 Button(L("在访达中显示")) { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: document.path)]) }
-                Button(L("导出…"), action: export).disabled(text == nil)
+                Button(L("导出…"), action: export).disabled(content == nil)
                 Button(L("关闭"), action: close).keyboardShortcut(.cancelAction)
             }.padding(.horizontal, 16).padding(.vertical, 10)
         }
@@ -134,14 +177,12 @@ private struct FilePreview: View {
             do {
                 let bytes = try await load()
                 try Task.checkCancellation()
-                let source = String(decoding: bytes, as: UTF8.self)
-                if MarkdownReport.supports(document.name) {
-                    let rendering = Task.detached(priority:.userInitiated) { try MarkdownReport.body(source) }
-                    markup = try? await rendering.value
-                    try Task.checkCancellation()
-                    showSource = markup == nil
-                }
-                text = source
+                let name = document.name
+                let prepared = await Task.detached(priority: .userInitiated) {
+                    AttachmentPreview(name: name, bytes: bytes)
+                }.value
+                try Task.checkCancellation()
+                content = prepared
             } catch {
                 if !Task.isCancelled { loadError = error.localizedDescription }
             }
@@ -152,15 +193,37 @@ private struct FilePreview: View {
     }
 
     private func export() {
-        guard let text, let window = NSApp.keyWindow else { return }
+        guard let window = NSApp.keyWindow else { return }
         let panel = NSSavePanel()
         panel.nameFieldStringValue = document.name
         panel.beginSheetModal(for: window) { result in
             guard result == .OK, let url = panel.url else { return }
-            do { try Data(text.utf8).write(to: url, options: .atomic) }
-            catch { exportError = error.localizedDescription }
+            Task {
+                do { try await exportAttachment(load: load, to: url) }
+                catch { exportError = error.localizedDescription }
+            }
         }
     }
+}
+
+func exportAttachment(load: () async throws -> Data, to url: URL) async throws {
+    let bytes = try await load()
+    try await Task.detached(priority: .userInitiated) { try bytes.write(to: url, options: .atomic) }.value
+}
+
+private struct SystemFilePreview: NSViewRepresentable {
+    let url: URL
+
+    func makeNSView(context: Context) -> QLPreviewView {
+        let view = QLPreviewView(frame: .zero, style: .normal)!
+        view.shouldCloseWithWindow = false
+        view.previewItem = url as NSURL
+        return view
+    }
+
+    func updateNSView(_ view: QLPreviewView, context: Context) {}
+
+    static func dismantleNSView(_ view: QLPreviewView, coordinator: ()) { view.close() }
 }
 
 private struct DocumentText: NSViewRepresentable {

@@ -494,7 +494,7 @@ private struct ChatComposer:View {
                             .accessibilityLabel(L("提及成员")).help(L("提及成员"))
                         historyCalendar
                         Divider().frame(height:13)
-                        Menu{Button(L("自动分派")){buffer.recipient=""};Button(L("全群（仅留言）")){buffer.recipient="note"};Divider();ForEach(store.members){m in Button(m.nameAndModel){buffer.recipient=m.id}}}label:{Text(buffer.recipient.isEmpty ? L("自动分派"):buffer.recipient=="note" ? L("全群 · 仅留言"):L("发给 ")+store.name(buffer.recipient)).officeFont(.callout)}
+                        Menu{Button(L("自动分派")){buffer.recipient=""};Button(L("只通知 @ 的成员")){buffer.recipient="note"};Divider();ForEach(store.members){m in Button(m.nameAndModel){buffer.recipient=m.id}}}label:{Text(buffer.recipient.isEmpty ? L("自动分派"):buffer.recipient=="note" ? L("仅通知 @ 成员"):L("发给 ")+store.name(buffer.recipient)).officeFont(.callout)}
                             .menuStyle(.borderlessButton).fixedSize().foregroundStyle(.secondary).accessibilityLabel(L("选择收件人"))
                         Spacer()
                         Button(action:send){Label(L("发送"),systemImage:"paperplane").labelStyle(.titleAndIcon)}
@@ -616,8 +616,7 @@ struct FileTile:View {
     let doc:Document
     var body:some View {
         HStack(spacing:9){
-            let isCSV=doc.name.lowercased().hasSuffix(".csv")
-            Image(systemName:isCSV ? "tablecells":"doc.text").font(.system(size:16)).foregroundStyle(Office.accent)
+            Image(systemName:AttachmentKind(doc.name).symbol).font(.system(size:16)).foregroundStyle(Office.accent)
                 .frame(width:25,height:28)
             VStack(alignment:.leading,spacing:2){Text(doc.name).officeFont(size:12.5,weight:.semibold).lineLimit(1);Text(fileSize(doc.size)).officeFont(.caption2).monospacedDigit().foregroundStyle(.secondary)}
             Spacer(minLength:12);Image(systemName:"chevron.right").font(.caption2).foregroundStyle(.secondary)
